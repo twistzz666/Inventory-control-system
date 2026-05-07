@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS expense_order_items (
     quantity INTEGER NOT NULL CHECK (quantity > 0)
 );
 
+CREATE TABLE IF NOT EXISTS audit_log (
+    id SERIAL PRIMARY KEY,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    actor TEXT NOT NULL DEFAULT 'system',
+    action TEXT NOT NULL,
+    entity TEXT NOT NULL,
+    entity_id INTEGER NULL,
+    details TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_log_created_at
+ON audit_log(created_at DESC);
+
 INSERT INTO categories(name, description) VALUES
 ('Электроника', 'Электроника и устройства'),
 ('Офис', 'Канцелярские товары'),

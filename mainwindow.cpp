@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QDateEdit>
+#include <QDateTime>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -457,6 +459,7 @@ void MainWindow::setupAppUi()
         {"  ↑", "  Расход"},
         {"  📊", "  Отчёты"},
         {"  👥", "  Сотрудники"},
+        {"  📝", "  Журнал операций"},
         {"  🗄", "  Схема БД"},
     };
 
@@ -500,6 +503,7 @@ void MainWindow::setupAppUi()
     m_dashAlertModel = new QSqlQueryModel(this);
     m_incomeHistModel = new QSqlQueryModel(this);
     m_expHistModel    = new QSqlQueryModel(this);
+    m_auditModel      = new QSqlQueryModel(this);
 
     // ── Stacked pages ───────────────────────────────────────────────────
     m_stack = new QStackedWidget(contentWidget);
@@ -511,7 +515,8 @@ void MainWindow::setupAppUi()
     m_stack->addWidget(buildExpensePage());    // 5
     m_stack->addWidget(buildReportsPage());    // 6
     m_stack->addWidget(buildEmployeesPage());  // 7
-    m_stack->addWidget(buildSchemaPage());     // 8
+    m_stack->addWidget(buildAuditPage());      // 8
+    m_stack->addWidget(buildSchemaPage());     // 9
 
     cLay->addWidget(m_sidebar);
     cLay->addWidget(m_stack, 1);
@@ -526,6 +531,22 @@ void MainWindow::setupAppUi()
 
     connect(hamburger, &QPushButton::clicked, this, &MainWindow::toggleSidebar);
     connect(m_navGroup, &QButtonGroup::idClicked, this, &MainWindow::navigateTo);
+    connect(m_productsModel, &QSqlTableModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &) {
+        writeAuditLog("UPDATE", "products", -1, "Изменены данные товара.");
+    });
+    connect(m_categoriesModel, &QSqlTableModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &) {
+        writeAuditLog("UPDATE", "categories", -1, "Изменены данные категории.");
+    });
+    connect(m_suppliersModel, &QSqlTableModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &) {
+        writeAuditLog("UPDATE", "suppliers", -1, "Изменены данные поставщика.");
+    });
+    connect(m_employeesModel, &QSqlTableModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &) {
+        writeAuditLog("UPDATE", "employees", -1, "Изменены данные сотрудника.");
+    });
 
     statusBar()->showMessage("Готово  •  Складской менеджер v1.0");
 }
@@ -653,6 +674,7 @@ QWidget* MainWindow::buildProductsPage()
 
     connect(addBtn, &QPushButton::clicked, this, [this, tableView]() {
         m_productsModel->insertRow(0);
+        writeAuditLog("CREATE", "products", -1, "Создана новая строка товара (черновик).");
         tableView->scrollToTop();
         tableView->setCurrentIndex(m_productsModel->index(0, 1));
         tableView->edit(m_productsModel->index(0, 1));
@@ -668,16 +690,20 @@ QWidget* MainWindow::buildProductsPage()
                 QString("Удалить товар «%1»?").arg(name),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)
         {
+            const int productId = m_productsModel->data(m_productsModel->index(idx.row(), 0)).toInt();
             m_productsModel->removeRow(idx.row());
             m_productsModel->submitAll();
             refreshProductCombos();
+            writeAuditLog("DELETE", "products", productId, QString("Удалён товар: %1").arg(name));
         }
     });
     connect(saveBtn, &QPushButton::clicked, this, [this]() {
         if (!m_productsModel->submitAll())
             QMessageBox::warning(this, "Ошибка", m_productsModel->lastError().text());
-        else
+        else {
             refreshProductCombos();
+            writeAuditLog("UPDATE", "products", -1, "Сохранены изменения в таблице товаров.");
+        }
     });
     connect(refreshBtn, &QPushButton::clicked, this, [this]() {
         refreshReferenceModels();
@@ -733,6 +759,7 @@ QWidget* MainWindow::buildCategoriesPage()
 
     connect(addBtn, &QPushButton::clicked, this, [this, tableView]() {
         m_categoriesModel->insertRow(0);
+        writeAuditLog("CREATE", "categories", -1, "Создана новая строка категории (черновик).");
         tableView->scrollToTop();
         tableView->setCurrentIndex(m_categoriesModel->index(0, 1));
         tableView->edit(m_categoriesModel->index(0, 1));
@@ -748,9 +775,11 @@ QWidget* MainWindow::buildCategoriesPage()
                 QString("Удалить категорию «%1»?").arg(name),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)
         {
+            const int categoryId = m_categoriesModel->data(m_categoriesModel->index(idx.row(), 0)).toInt();
             m_categoriesModel->removeRow(idx.row());
             m_categoriesModel->submitAll();
             refreshReferenceModels();
+            writeAuditLog("DELETE", "categories", categoryId, QString("Удалена категория: %1").arg(name));
         }
     });
     connect(refreshBtn, &QPushButton::clicked, this, [this]() { refreshReferenceModels(); });
@@ -804,6 +833,7 @@ QWidget* MainWindow::buildSuppliersPage()
 
     connect(addBtn, &QPushButton::clicked, this, [this, tableView]() {
         m_suppliersModel->insertRow(0);
+        writeAuditLog("CREATE", "suppliers", -1, "Создана новая строка поставщика (черновик).");
         tableView->scrollToTop();
         tableView->setCurrentIndex(m_suppliersModel->index(0, 1));
         tableView->edit(m_suppliersModel->index(0, 1));
@@ -819,8 +849,10 @@ QWidget* MainWindow::buildSuppliersPage()
                 QString("Удалить поставщика «%1»?").arg(name),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)
         {
+            const int supplierId = m_suppliersModel->data(m_suppliersModel->index(idx.row(), 0)).toInt();
             m_suppliersModel->removeRow(idx.row());
             m_suppliersModel->submitAll();
+            writeAuditLog("DELETE", "suppliers", supplierId, QString("Удалён поставщик: %1").arg(name));
         }
     });
     connect(refreshBtn, &QPushButton::clicked, this, [this]() { refreshReferenceModels(); });
@@ -896,6 +928,7 @@ QWidget* MainWindow::buildIncomePage()
             m_incomePrice->setValue(0);
             m_incomeNote->clear();
             QMessageBox::information(this, "Готово", "Приход зарегистрирован.");
+            writeAuditLog("INCOME", "income_orders", -1, "Проведён документ прихода.");
         }
     });
 
@@ -978,6 +1011,7 @@ QWidget* MainWindow::buildExpensePage()
             m_expDest->clear();
             m_expNote->clear();
             QMessageBox::information(this, "Готово", "Расход зарегистрирован.");
+            writeAuditLog("EXPENSE", "expense_orders", -1, "Проведён документ расхода.");
         }
     });
 
@@ -1140,6 +1174,7 @@ QWidget* MainWindow::buildReportsPage()
         statusBar()->showMessage(QString("Файл сохранён: %1").arg(path));
         QMessageBox::information(this, "Экспорт выполнен",
             QString("Файл успешно сохранён:\n%1").arg(path));
+        writeAuditLog("EXPORT", "reports", -1, QString("Экспорт отчёта в CSV: %1").arg(path));
     });
 
     // Start with stock report
@@ -1177,6 +1212,7 @@ QWidget* MainWindow::buildEmployeesPage()
 
     connect(addBtn, &QPushButton::clicked, this, [this, tableView]() {
         m_employeesModel->insertRow(0);
+        writeAuditLog("CREATE", "employees", -1, "Создана новая строка сотрудника (черновик).");
         tableView->scrollToTop();
         tableView->setCurrentIndex(m_employeesModel->index(0, 1));
         tableView->edit(m_employeesModel->index(0, 1));
@@ -1192,8 +1228,10 @@ QWidget* MainWindow::buildEmployeesPage()
                 QString("Удалить сотрудника «%1»?").arg(name),
                 QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)
         {
+            const int employeeId = m_employeesModel->data(m_employeesModel->index(idx.row(), 0)).toInt();
             m_employeesModel->removeRow(idx.row());
             m_employeesModel->submitAll();
+            writeAuditLog("DELETE", "employees", employeeId, QString("Удалён сотрудник: %1").arg(name));
         }
     });
     connect(refreshBtn, &QPushButton::clicked, this, [this]() {
@@ -1213,6 +1251,86 @@ QWidget* MainWindow::buildEmployeesPage()
 
     lay->addWidget(tableView, 1);
     lay->addLayout(btnRow);
+    return page;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Page: Audit log
+// ─────────────────────────────────────────────────────────────────────────────
+QWidget* MainWindow::buildAuditPage()
+{
+    auto *page = new QWidget();
+    auto *lay  = new QVBoxLayout(page);
+    lay->setContentsMargins(28, 24, 28, 24);
+    lay->setSpacing(16);
+
+    auto *titleLbl = new QLabel("Журнал операций", page);
+    titleLbl->setObjectName("pageTitle");
+    lay->addWidget(titleLbl);
+
+    auto *filterRow = new QHBoxLayout();
+    filterRow->setSpacing(8);
+
+    m_auditFromDate = new QDateEdit(QDate::currentDate().addDays(-30), page);
+    m_auditFromDate->setCalendarPopup(true);
+    m_auditToDate = new QDateEdit(QDate::currentDate(), page);
+    m_auditToDate->setCalendarPopup(true);
+
+    m_auditActionFilter = new QComboBox(page);
+    m_auditActionFilter->addItems({"Все действия", "CREATE", "UPDATE", "DELETE", "INCOME", "EXPENSE", "EXPORT", "LOGIN"});
+
+    m_auditEntityFilter = new QComboBox(page);
+    m_auditEntityFilter->addItems({"Все сущности", "products", "categories", "suppliers",
+                                   "income_orders", "expense_orders", "reports"});
+
+    m_auditSearchEdit = new QLineEdit(page);
+    m_auditSearchEdit->setPlaceholderText("Поиск по описанию...");
+    m_auditSearchEdit->setMinimumWidth(220);
+
+    auto *refreshBtn = new QPushButton("↻  Обновить", page);
+    auto *resetBtn = new QPushButton("Сбросить фильтры", page);
+    auto *exportBtn = new QPushButton("↓  Экспорт CSV", page);
+    exportBtn->setObjectName("primaryBtn");
+
+    filterRow->addWidget(new QLabel("С:", page));
+    filterRow->addWidget(m_auditFromDate);
+    filterRow->addWidget(new QLabel("По:", page));
+    filterRow->addWidget(m_auditToDate);
+    filterRow->addWidget(m_auditActionFilter);
+    filterRow->addWidget(m_auditEntityFilter);
+    filterRow->addWidget(m_auditSearchEdit, 1);
+    filterRow->addWidget(refreshBtn);
+    filterRow->addWidget(resetBtn);
+    filterRow->addWidget(exportBtn);
+    lay->addLayout(filterRow);
+
+    m_auditView = new QTableView(page);
+    m_auditView->setModel(m_auditModel);
+    m_auditView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_auditView->setAlternatingRowColors(true);
+    m_auditView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_auditView->verticalHeader()->setVisible(false);
+    m_auditView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    lay->addWidget(m_auditView, 1);
+
+    connect(refreshBtn, &QPushButton::clicked, this, [this]() { refreshAuditLog(); });
+    connect(m_auditActionFilter, &QComboBox::currentTextChanged, this, [this]() { refreshAuditLog(); });
+    connect(m_auditEntityFilter, &QComboBox::currentTextChanged, this, [this]() { refreshAuditLog(); });
+    connect(m_auditFromDate, &QDateEdit::dateChanged, this, [this]() { refreshAuditLog(); });
+    connect(m_auditToDate, &QDateEdit::dateChanged, this, [this]() { refreshAuditLog(); });
+    connect(m_auditSearchEdit, &QLineEdit::returnPressed, this, [this]() { refreshAuditLog(); });
+    connect(resetBtn, &QPushButton::clicked, this, [this]() {
+        m_auditFromDate->setDate(QDate::currentDate().addDays(-30));
+        m_auditToDate->setDate(QDate::currentDate());
+        m_auditActionFilter->setCurrentIndex(0);
+        m_auditEntityFilter->setCurrentIndex(0);
+        m_auditSearchEdit->clear();
+        refreshAuditLog();
+    });
+    connect(exportBtn, &QPushButton::clicked, this, [this]() {
+        exportAuditLogCsv();
+    });
+
     return page;
 }
 
@@ -1316,6 +1434,7 @@ void MainWindow::navigateTo(int index)
     if (auto *btn = qobject_cast<QPushButton*>(m_navGroup->button(index)))
         btn->setChecked(true);
     if (index == 0) refreshDashboard();
+    if (index == 8) refreshAuditLog();
 }
 
 void MainWindow::toggleSidebar()
@@ -1342,6 +1461,7 @@ void MainWindow::refreshAll()
     refreshIncomeHistory();
     refreshExpenseHistory();
     refreshReports();
+    refreshAuditLog();
 }
 
 void MainWindow::refreshReferenceModels()
@@ -1523,6 +1643,125 @@ void MainWindow::refreshReports()
         "p.min_quantity AS \"Минимум\","
         "p.price AS \"Цена\" "
         "FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.name");
+}
+
+void MainWindow::refreshAuditLog()
+{
+    if (!m_auditModel) return;
+
+    QString sql =
+        "SELECT TO_CHAR(created_at,'DD.MM.YYYY HH24:MI') AS \"Дата/время\","
+        "actor AS \"Пользователь\","
+        "action AS \"Действие\","
+        "entity AS \"Сущность\","
+        "COALESCE(entity_id::text,'—') AS \"ID\","
+        "details AS \"Описание\" "
+        "FROM audit_log "
+        "WHERE created_at::date BETWEEN :from_date AND :to_date ";
+
+    const QString action = m_auditActionFilter ? m_auditActionFilter->currentText() : QString("Все действия");
+    const QString entity = m_auditEntityFilter ? m_auditEntityFilter->currentText() : QString("Все сущности");
+    const QString search = m_auditSearchEdit ? m_auditSearchEdit->text().trimmed() : QString();
+    const QDate fromDate = m_auditFromDate ? m_auditFromDate->date() : QDate::currentDate().addDays(-30);
+    const QDate toDate = m_auditToDate ? m_auditToDate->date() : QDate::currentDate();
+
+    if (action != "Все действия")
+        sql += "AND action = :action ";
+    if (entity != "Все сущности")
+        sql += "AND entity = :entity ";
+    if (!search.isEmpty())
+        sql += "AND details ILIKE :search ";
+
+    sql += "ORDER BY created_at DESC LIMIT 500";
+
+    QSqlQuery query(QSqlDatabase::database());
+    query.prepare(sql);
+    query.bindValue(":from_date", fromDate);
+    query.bindValue(":to_date", toDate);
+    if (action != "Все действия")
+        query.bindValue(":action", action);
+    if (entity != "Все сущности")
+        query.bindValue(":entity", entity);
+    if (!search.isEmpty())
+        query.bindValue(":search", QString("%%%1%%").arg(search));
+
+    if (!query.exec()) {
+        statusBar()->showMessage("Журнал операций: ошибка загрузки.");
+        return;
+    }
+
+    m_auditModel->setQuery(std::move(query));
+    if (m_auditModel->lastError().isValid()) {
+        statusBar()->showMessage("Журнал операций: ошибка модели.");
+    } else if (m_auditModel->rowCount() == 0) {
+        statusBar()->showMessage("Журнал операций: записи не найдены.");
+    }
+}
+
+bool MainWindow::exportAuditLogCsv()
+{
+    if (!m_auditModel || m_auditModel->rowCount() == 0) {
+        QMessageBox::information(this, "Экспорт", "Нет данных для экспорта.");
+        return false;
+    }
+
+    const QString path = QFileDialog::getSaveFileName(
+        this, "Сохранить журнал операций",
+        QDir::homePath() + "/audit_log.csv",
+        "CSV файлы (*.csv)");
+    if (path.isEmpty()) return false;
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::critical(this, "Ошибка", "Не удалось открыть файл.");
+        return false;
+    }
+
+    QTextStream out(&file);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    out.setEncoding(QStringConverter::Utf8);
+#else
+    out.setCodec("UTF-8");
+#endif
+    out << QChar(0xFEFF);
+
+    QStringList headers;
+    for (int c = 0; c < m_auditModel->columnCount(); ++c)
+        headers << m_auditModel->headerData(c, Qt::Horizontal).toString();
+    out << headers.join(";") << "\n";
+
+    for (int r = 0; r < m_auditModel->rowCount(); ++r) {
+        QStringList row;
+        for (int c = 0; c < m_auditModel->columnCount(); ++c)
+            row << m_auditModel->data(m_auditModel->index(r, c)).toString();
+        out << row.join(";") << "\n";
+    }
+
+    statusBar()->showMessage(QString("Журнал операций экспортирован: %1").arg(path));
+    writeAuditLog("EXPORT", "reports", -1, "Экспорт журнала операций в CSV");
+    return true;
+}
+
+bool MainWindow::writeAuditLog(const QString &action, const QString &entity, int entityId,
+                               const QString &details, const QString &actor)
+{
+    QSqlQuery query(QSqlDatabase::database());
+    query.prepare("INSERT INTO audit_log(actor, action, entity, entity_id, details) "
+                  "VALUES(:actor, :action, :entity, :entity_id, :details)");
+    query.bindValue(":actor", actor);
+    query.bindValue(":action", action);
+    query.bindValue(":entity", entity);
+    if (entityId >= 0)
+        query.bindValue(":entity_id", entityId);
+    else
+        query.bindValue(":entity_id", QVariant());
+    query.bindValue(":details", details);
+
+    if (!query.exec()) {
+        statusBar()->showMessage("Внимание: не удалось записать операцию в журнал.");
+        return false;
+    }
+    return true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

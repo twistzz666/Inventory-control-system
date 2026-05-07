@@ -16,6 +16,7 @@ class QLineEdit;
 class QSpinBox;
 class QDoubleSpinBox;
 class QComboBox;
+class QDateEdit;
 class QPushButton;
 class QStackedWidget;
 class QFrame;
@@ -44,6 +45,7 @@ private:
     QWidget*   buildReportsPage();
     QWidget*   buildEmployeesPage();
     QWidget*   buildSchemaPage();
+    QWidget*   buildAuditPage();
     QWidget*   buildStatCard(const QString &title, QLabel *&outValue, const QString &color);
 
     // ── Data operations ────────────────────────────────────────────────
@@ -54,6 +56,10 @@ private:
     void refreshDashboard();
     void refreshIncomeHistory();
     void refreshExpenseHistory();
+    void refreshAuditLog();
+    bool exportAuditLogCsv();
+    bool writeAuditLog(const QString &action, const QString &entity, int entityId,
+                       const QString &details, const QString &actor = "admin");
     void showLowStockNotification(int lowStockCount);
     bool runMovementTransaction(bool isIncome);
 
@@ -94,6 +100,7 @@ private:
 
     // ── Report model ───────────────────────────────────────────────────
     QSqlQueryModel *m_reportModel = nullptr;
+    QSqlQueryModel *m_auditModel  = nullptr;
 
     // ── Combo index maps ───────────────────────────────────────────────
     QMap<int, int> m_incomeProductIdx;
@@ -115,6 +122,14 @@ private:
 
     // ── Reports ────────────────────────────────────────────────────────
     QTableView *m_reportView = nullptr;
+
+    // ── Audit log page ─────────────────────────────────────────────────
+    QTableView *m_auditView = nullptr;
+    QComboBox *m_auditActionFilter = nullptr;
+    QComboBox *m_auditEntityFilter = nullptr;
+    QLineEdit *m_auditSearchEdit = nullptr;
+    QDateEdit *m_auditFromDate = nullptr;
+    QDateEdit *m_auditToDate = nullptr;
 
     Ui::MainWindow *ui;
 };

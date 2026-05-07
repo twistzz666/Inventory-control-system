@@ -122,7 +122,20 @@ bool DatabaseManager::ensureSchema()
         "order_id INTEGER NOT NULL REFERENCES expense_orders(id) ON DELETE CASCADE,"
         "product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,"
         "quantity INTEGER NOT NULL CHECK (quantity > 0)"
-        ");"
+        ");",
+
+        "CREATE TABLE IF NOT EXISTS audit_log ("
+        "id SERIAL PRIMARY KEY,"
+        "created_at TIMESTAMP NOT NULL DEFAULT NOW(),"
+        "actor TEXT NOT NULL DEFAULT 'system',"
+        "action TEXT NOT NULL,"
+        "entity TEXT NOT NULL,"
+        "entity_id INTEGER,"
+        "details TEXT NOT NULL DEFAULT ''"
+        ");",
+
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_created_at "
+        "ON audit_log(created_at DESC);"
     };
 
     for (const QString &statement : statements) {
